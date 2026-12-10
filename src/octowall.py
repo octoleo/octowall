@@ -36,7 +36,7 @@ from typing import Any
 
 
 APP_NAME = "octowall"
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 SCHEMA_VERSION = 2
 
 SUPPORTED_EXTENSIONS = {
@@ -637,11 +637,6 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="With --config FILE alone, rotate in the foreground. See man octowall for examples.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
-    # Keep the two options supported by the original installed executable.
-    aliases = parser.add_mutually_exclusive_group()
-    for name in ("once", "daemon"):
-        aliases.add_argument(f"--{name}", dest="alias", action="store_const", const=name,
-                             help=argparse.SUPPRESS)
     commands = parser.add_subparsers(dest="command")
 
     def add(group, name: str, help_text: str):
@@ -697,9 +692,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     requested = getattr(args, "config", None)
-    command = args.command or args.alias or ("daemon" if requested else None)
-    if args.command and args.alias:
-        parser.error("use a single command")
+    command = args.command or ("daemon" if requested else None)
     if not command:
         parser.print_help()
         return 0

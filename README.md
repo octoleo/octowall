@@ -70,17 +70,6 @@ Each configuration path gets its own queue. `start` remembers the chosen configu
 - After every available image has been shown, OctoWall reshuffles. With two or more images, the last picture of one cycle will not be the first of the next. A manual `queue bump` or `queue reset` can deliberately bring an image back sooner.
 - Supported extensions are JPG, JPEG, PNG, WebP, BMP, TIF, and TIFF, regardless of case. OctoWall changes GNOME's light and dark background URIs. GNOME controls cropping, zoom, and fitting. The original images are never modified.
 
-## Migrate from octowall.sh
-
-The older installer put an executable in `~/.local/bin` and a service file in `~/.config/systemd/user`. They take precedence over the packaged versions on many desktops. If you installed that way, **run this once as your desktop user** from your old checkout or a current checkout containing [octowall.sh](octowall.sh).
-
-```bash
-./octowall.sh uninstall
-hash -r
-```
-
-Then install the APT package as above. Check that `command -v octowall` prints `/usr/bin/octowall` and run `octowall start` if you want rotation enabled. The legacy uninstall keeps your settings and saved queue under `~/.config/octowall` and `~/.cache/octowall`. Skip the old installer's `purge` command if you want to keep your place in the rotation.
-
 ## Upgrade or remove
 
 ```bash

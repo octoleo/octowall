@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
       publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -31,6 +32,16 @@ jobs:
           version=${version#octowall }
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Use the previous release tag, including when rerunning a published version.
+          previous=
+          while read -r tag; do
+            if [[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] && dpkg --compare-versions "${tag#v}" lt "$version"; then
+              previous=${tag#v}
+              break
+            fi
+          done < <(git tag --merged HEAD --sort=-version:refname --list 'v*')
+          test -n "$previous" || { echo "No prior release found for $version" >&2; exit 1; }
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
           if [[ $GITHUB_REPOSITORY != octoleo/octowall || $GITHUB_REF != refs/heads/master ]]; then exit 0; fi
           if [[ $GITHUB_EVENT_NAME == push ]] && git cat-file -e "$BEFORE:src/octowall.py" 2>/dev/null; then
             old=$(git show "$BEFORE:src/octowall.py" | sed -nE 's/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p')
@@ -68,15 +79,14 @@ jobs:
           python3 -m py_compile src/octowall.py
           while IFS= read -r -d '' file; do bash -n "$file"; done < <(git ls-files -z '*.sh')
           python3 -m unittest discover -s tests -v
-      - name: Build and upgrade the installed package
+      - name: Build and test the APT upgrade from ${{ needs.version.outputs.previous }}
+        env:
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+          VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
         run: |
-          bash scripts/build-vdm-deb.sh 0~vdm-baseline "$UBUNTU_RELEASE" baseline
           bash scripts/build-vdm-deb.sh "$VERSION" "$UBUNTU_RELEASE" release
-          sudo apt-get update
-          sudo apt-get install -y man-db dbus-daemon dbus-user-session dconf-gsettings-backend "$PWD"/baseline/*.deb
-          test "$(dpkg-query -W -f='${Version}' octowall)" = 0~vdm-baseline
-          sudo apt-get install -y "$PWD"/release/*.deb
-          test "$(dpkg-query -W -f='${Version}' octowall)" = "$VERSION"
+          bash scripts/verify-vdm-install.sh "$VERSION" "$UBUNTU_RELEASE" release "$PREVIOUS" candidate
+          sudo apt-get install -y man-db dbus-daemon dbus-user-session dconf-gsettings-backend
       - name: Test the installed CLI and desktop settings, then remove via APT
         run: |
           bash tests/package-smoke.sh
@@ -158,7 +168,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           UBUNTU_RELEASE: ${{ matrix.ubuntu }}
           VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
-        run: bash scripts/verify-vdm-install.sh "$VERSION" "$UBUNTU_RELEASE" release
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+        run: bash scripts/verify-vdm-install.sh "$VERSION" "$UBUNTU_RELEASE" release "$PREVIOUS" published
 
   release:
     name: Create GitHub Release
