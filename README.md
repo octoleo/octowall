@@ -93,7 +93,7 @@ APT leaves your personal settings, saved rotation history, and image collection 
 
 ## Build from source
 
-The package installs [the original Python rotation engine](https://github.com/octoleo/octowall/blob/2b22a2c0e3a27cd1e91f331b17599eca1ec402a9/src/octowall.py) unchanged. The `octowall` launcher selects paths and runs service commands.
+The package installs the [Python rotation engine](src/octowall.py). The `octowall` launcher selects paths and runs service commands.
 
 The runtime uses Python 3, GNOME's `gsettings` command and desktop schemas. Running at login also requires a systemd user manager. Distribution packagers can stage the executable, user unit, manual, and completion with the same install target.
 
