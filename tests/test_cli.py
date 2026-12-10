@@ -40,7 +40,7 @@ class OctowallCLITest(unittest.TestCase):
             self.skipTest("GNOME desktop background schema unavailable")
 
     def test_version_help_and_default_paths(self):
-        self.assertEqual(self.cli("--version").stdout.strip(), "octowall 3.0.0")
+        self.assertEqual(self.cli("--version").stdout.strip(), "octowall 3.0.1")
         self.assertIn("configure", self.cli().stdout)
         self.assertFalse(self.config.exists())
         settings = json.loads(self.cli("config").stdout)
@@ -104,7 +104,7 @@ class OctowallCLITest(unittest.TestCase):
         self.assertEqual(set(map(Path, state["shown"])), originals)
         self.assertEqual(state["remaining"], [])
         previous = state["last_image"]
-        self.cli("--once")
+        self.cli("once")
         self.assertNotEqual(json.loads(self.cache.read_text())["last_image"], previous)
         newest = folder / "ñew & added.jpg"
         newest.touch()
