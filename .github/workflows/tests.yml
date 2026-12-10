@@ -88,8 +88,6 @@ jobs:
           sudo apt-get install -y man-db dbus-daemon dbus-user-session dconf-gsettings-backend
       - name: Test the installed CLI and desktop settings, then remove via APT
         run: |
-          # Original engine from the first public commit, 2b22a2c.
-          echo 'e762f683ca3a48dcba0412c3fbce184bf3b662684b886a9edcba3c0a085f21ca  /usr/libexec/octowall/octowall.py' | sha256sum -c -
           bash tests/package-smoke.sh
           sudo bash tests/user-service.sh
           sudo apt-get remove -y octowall

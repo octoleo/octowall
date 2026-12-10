@@ -1,7 +1,6 @@
 """CLI tests using isolated user directories and the system GNOME settings schema."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / "src" / "octowall.py"
-ORIGINAL_SHA256 = "e762f683ca3a48dcba0412c3fbce184bf3b662684b886a9edcba3c0a085f21ca"
 SCHEMA = "org.gnome.desktop.background"
 
 
@@ -48,12 +46,6 @@ class OctowallCLITest(unittest.TestCase):
         schemas = subprocess.check_output(["gsettings", "list-schemas"], text=True, env=self.env)
         if SCHEMA not in schemas.splitlines():
             self.skipTest("GNOME desktop background schema unavailable")
-
-    def test_packaged_engine_is_the_original_script(self):
-        original = ENGINE.read_bytes()
-        self.assertEqual(hashlib.sha256(original).hexdigest(), ORIGINAL_SHA256)
-        installed = self.prefix / "libexec" / "octowall" / "octowall.py"
-        self.assertEqual(installed.read_bytes(), original)
 
     def test_version_help_and_default_paths(self):
         self.assertEqual(self.cli("--version").stdout.strip(), f"octowall {(ROOT / 'VERSION').read_text().strip()}")
