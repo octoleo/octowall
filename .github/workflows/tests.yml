@@ -28,8 +28,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(python3 src/octowall.py --version)
-          version=${version#octowall }
+          version=$(<VERSION)
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # Use the previous release tag, including when rerunning a published version.
@@ -43,8 +42,7 @@ jobs:
           test -n "$previous" || { echo "No prior release found for $version" >&2; exit 1; }
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
           if [[ $GITHUB_REPOSITORY != octoleo/octowall || $GITHUB_REF != refs/heads/master ]]; then exit 0; fi
-          if [[ $GITHUB_EVENT_NAME == push ]] && git cat-file -e "$BEFORE:src/octowall.py" 2>/dev/null; then
-            old=$(git show "$BEFORE:src/octowall.py" | sed -nE 's/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p')
+          if [[ $GITHUB_EVENT_NAME == push ]] && old=$(git show "$BEFORE:VERSION" 2>/dev/null); then
             if [[ $old == "$version" ]]; then exit 0; fi
           fi
           # Permit retries on the original commit after an interrupted release.
@@ -76,6 +74,7 @@ jobs:
           persist-credentials: false
       - name: Check scripts and run unit tests
         run: |
+          bash -n bin/octowall.in
           python3 -m py_compile src/octowall.py
           while IFS= read -r -d '' file; do bash -n "$file"; done < <(git ls-files -z '*.sh')
           python3 -m unittest discover -s tests -v
@@ -89,10 +88,13 @@ jobs:
           sudo apt-get install -y man-db dbus-daemon dbus-user-session dconf-gsettings-backend
       - name: Test the installed CLI and desktop settings, then remove via APT
         run: |
+          # Original engine from the first public commit, 2b22a2c.
+          echo 'e762f683ca3a48dcba0412c3fbce184bf3b662684b886a9edcba3c0a085f21ca  /usr/libexec/octowall/octowall.py' | sha256sum -c -
           bash tests/package-smoke.sh
           sudo bash tests/user-service.sh
           sudo apt-get remove -y octowall
           test ! -e /usr/bin/octowall
+          test ! -e /usr/libexec/octowall/octowall.py
           test ! -e /usr/share/man/man1/octowall.1.gz
           test ! -e /usr/share/bash-completion/completions/octowall
           test ! -e /usr/lib/systemd/user/octowall.service

@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Installed entry point. The original rotation script owns all wallpaper and queue operations.
+set -Eeuo pipefail
+
+engine='@LIBEXECDIR@/octowall.py'
+unit=octowall.service
+
+usage() {
+    cat <<'HELP'
+Usage: octowall [--config FILE] COMMAND [OPTIONS]
+       octowall --config FILE           Rotate in the foreground
+       octowall --version
+
+  configure [--folder DIR] [--minutes N] [--recursive | --no-recursive]
+  config                Print the resolved configuration
+  once | daemon         Rotate once or continuously
+  start | stop          Start at login and now, or stop for this session
+  restart | status      Restart rotation or show the service and queue status
+  logs                  Follow the service journal
+  queue status | review [--limit N] | bump IMAGE | reset | purge
+
+See man octowall for configuration and examples.
+HELP
+}
+
+fail() { printf 'octowall: %s\n' "$*" >&2; exit 2; }
+
+# Remove only the package's profile option. Leave engine arguments as supplied.
+requested=
+args=()
+while (( $# )); do
+    case $1 in
+        --config) (( $# >= 2 )) && [[ -n $2 ]] || fail '--config requires a file'; requested=$2; shift ;;
+        --config=*) requested=${1#*=}; [[ -n $requested ]] || fail '--config requires a file' ;;
+        --) args+=("$@"); break ;;
+        *) args+=("$1") ;;
+    esac
+    shift
+done
+set -- "${args[@]}"
+if (( $# == 0 )); then
+    if [[ -n $requested ]]; then set -- daemon; else usage; exit 0; fi
+fi
+command=$1; shift
+case $command in
+    --help|-h|help) usage; exit 0 ;;
+    --version) printf 'octowall %s\n' '@VERSION@'; exit 0 ;;
+    stop|start|restart|status|logs)
+        if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+        (( $# == 0 )) || fail "$command takes no arguments" ;;
+    configure|config|once|daemon|queue) ;;
+    *) fail "unknown command: $command (see octowall --help)" ;;
+esac
+case $command in
+    stop) exec systemctl --user stop "$unit" ;;
+    logs) exec journalctl --user -u "$unit" -f ;;
+esac
+
+config_home=${XDG_CONFIG_HOME:-}
+cache_home=${XDG_CACHE_HOME:-}
+[[ $config_home == /* ]] || config_home="$HOME/.config"
+[[ $cache_home == /* ]] || cache_home="$HOME/.cache"
+default_config="$config_home/octowall/config.json"
+active_config="$config_home/octowall/active-config"
+remembered=$default_config
+if [[ -f $active_config ]]; then remembered=$(<"$active_config"); fi
+absolute() {
+    local path=$1
+    case $path in '~') path=$HOME ;; '~/'*) path=$HOME/${path:2} ;; esac
+    realpath -m -- "$path"
+}
+selected=${requested:-${OCTOWALL_CONFIG_FILE:-$remembered}}
+export OCTOWALL_CONFIG_FILE
+OCTOWALL_CONFIG_FILE=$(absolute "$selected")
+export OCTOWALL_CACHE_FILE
+if [[ -n ${OCTOWALL_CACHE_FILE:-} ]]; then
+    OCTOWALL_CACHE_FILE=$(absolute "$OCTOWALL_CACHE_FILE")
+elif [[ $OCTOWALL_CONFIG_FILE == "$(absolute "$default_config")" ]]; then
+    OCTOWALL_CACHE_FILE="$cache_home/octowall/index.json"
+else
+    digest=$(printf %s "$OCTOWALL_CONFIG_FILE" | sha256sum)
+    OCTOWALL_CACHE_FILE="$cache_home/octowall/profiles/${digest%% *}.json"
+fi
+selector=$(absolute "$active_config")
+[[ $OCTOWALL_CONFIG_FILE != "$(absolute "$OCTOWALL_CACHE_FILE")" && $OCTOWALL_CONFIG_FILE != "$selector" && $(absolute "$OCTOWALL_CACHE_FILE") != "$selector" ]] ||
+    fail 'the configuration, queue, and active-config paths must be distinct'
+
+case $command in
+    configure)
+        # Edit only the requested settings. The engine reads and interprets them on use.
+        exec /usr/bin/python3 - "$engine" "$@" <<'PY'
+import argparse
+import json
+from pathlib import Path
+import runpy
+import sys
+
+parser = argparse.ArgumentParser(prog="octowall configure", description="Set up the wallpaper folder and rotation interval.")
+parser.add_argument("--folder", metavar="DIR")
+parser.add_argument("--minutes", type=int, metavar="N")
+parser.add_argument("--recursive", action=argparse.BooleanOptionalAction, default=None)
+args = parser.parse_args(sys.argv[2:])
+if args.minutes is not None and args.minutes < 1:
+    parser.error("--minutes must be a positive integer")
+if args.folder is not None and not args.folder.strip():
+    parser.error("--folder requires a directory")
+engine = runpy.run_path(sys.argv[1])
+path = engine["CONFIG_FILE"]
+try:
+    if path.exists():
+        settings = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(settings, dict):
+            raise ValueError("expected a JSON object")
+    else:
+        settings = engine["DEFAULT_CONFIG"].copy()
+    if args.folder is not None:
+        settings["folder"] = str(Path(args.folder).expanduser().resolve())
+    if args.minutes is not None:
+        settings["minutes"] = args.minutes
+    if args.recursive is not None:
+        settings["recursive"] = args.recursive
+    folder = settings.get("folder", engine["DEFAULT_CONFIG"]["folder"])
+    Path(engine["expand_path"](str(folder))).mkdir(parents=True, exist_ok=True)
+    engine["save_json"](path, settings)
+except (ValueError, OSError) as exc:
+    sys.exit(f"octowall: {path}: {exc}")
+print(f"Configuration saved to {path}")
+PY
+        ;;
+    start|restart)
+        # Starting an already running profile must not advance its queue.
+        if [[ $command == start ]]; then
+            systemctl --user is-enabled --quiet "$unit" || systemctl --user enable "$unit"
+            if [[ $OCTOWALL_CONFIG_FILE != "$remembered" ]] && systemctl --user is-active --quiet "$unit"; then
+                command=restart
+            fi
+        fi
+        if [[ $OCTOWALL_CONFIG_FILE != "$remembered" ]]; then
+            mkdir -p -- "${active_config%/*}"
+            printf '%s\n' "$OCTOWALL_CONFIG_FILE" > "$active_config"
+        fi
+        exec systemctl --user "$command" "$unit" ;;
+    status)
+        systemctl --user status "$unit" --no-pager || true
+        printf '\nQueue status:\n'
+        /usr/bin/python3 "$engine" queue status || true ;;
+    *) exec /usr/bin/python3 "$engine" "$command" "$@" ;;
+esac

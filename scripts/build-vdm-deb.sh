@@ -15,8 +15,8 @@ case $ubuntu in
     *) echo "Unsupported Ubuntu release: $ubuntu" >&2; exit 2 ;;
 esac
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
-   $version == "$(sed -nE 's/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' src/octowall.py)" ]] || {
-    echo 'Expected the semantic version declared in src/octowall.py.' >&2
+   $version == "$(<VERSION)" ]] || {
+    echo 'Expected the semantic version declared in VERSION.' >&2
     exit 2
 }
 
@@ -28,8 +28,6 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 chmod 0755 "$stage"
 make -s install PREFIX=/usr DESTDIR="$stage"
-# Use the interpreter supplied by APT, even in a user shell with an active venv.
-sed -i '1c\#!/usr/bin/python3' "$stage/usr/bin/octowall"
 install -d "$stage/DEBIAN"
 sed "s/@VERSION@/$version/g" packaging/debian/control.in > "$stage/DEBIAN/control"
 for script in postinst prerm postrm; do
