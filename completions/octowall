@@ -1,0 +1,68 @@
+# Bash completion for octowall
+
+_octowall() {
+    local cur prev cword split i word command='' action='' skip=0
+    local -a words choices
+    COMPREPLY=()
+    if declare -F _init_completion >/dev/null; then
+        # bash-completion also handles quotes and --option=value.
+        _init_completion -s || return
+    else
+        words=("${COMP_WORDS[@]}")
+        cword=$COMP_CWORD
+        cur=${words[cword]}
+        prev=${words[cword-1]}
+    fi
+
+    case $prev in
+        --config|--folder)
+            if declare -F _filedir >/dev/null; then
+                if [[ $prev == --folder ]]; then _filedir -d; else _filedir; fi
+            else
+                local type=file
+                [[ $prev == --folder ]] && type=directory
+                compopt -o filenames 2>/dev/null || :
+                mapfile -t COMPREPLY < <(compgen -A "$type" -- "$cur")
+            fi
+            return 0 ;;
+        --minutes|--limit) return 0 ;;
+    esac
+
+    for ((i=1; i<cword; i++)); do
+        word=${words[i]}
+        if ((skip)); then skip=0; continue; fi
+        case $word in
+            --config|--folder|--minutes|--limit) skip=1; continue ;;
+            -*) continue ;;
+        esac
+        if [[ -z $command ]]; then
+            command=$word
+        elif [[ $command == queue && -z $action ]]; then
+            action=$word
+        fi
+    done
+
+    choices=(--config --help)
+    case "$command:$action" in
+        :) choices+=(configure config start stop restart status logs once daemon queue --version) ;;
+        configure:) choices+=(--folder --minutes --recursive --no-recursive) ;;
+        queue:) choices+=(status review reset purge bump) ;;
+        queue:review) choices+=(--limit) ;;
+        queue:bump)
+            if [[ $cur != -* ]]; then
+                if declare -F _filedir >/dev/null; then
+                    _filedir
+                else
+                    compopt -o filenames 2>/dev/null || :
+                    mapfile -t COMPREPLY < <(compgen -f -- "$cur")
+                fi
+                return 0
+            fi ;;
+    esac
+    for word in "${choices[@]}"; do
+        [[ $word == "$cur"* ]] && COMPREPLY+=("$word")
+    done
+    return 0
+}
+
+complete -F _octowall octowall

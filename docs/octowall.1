@@ -1,0 +1,186 @@
+.TH OCTOWALL 1 "December 10, 2026" "OctoWall 3.0.0" "User Commands"
+.SH NAME
+octowall \- rotate the GNOME wallpaper through a folder of images
+.SH SYNOPSIS
+.B octowall
+.RB [ \-\-config
+.IR FILE ]
+.RI [ COMMAND " [" ARGUMENT " ...]]"
+.br
+.B octowall
+.B \-\-config
+.I FILE
+.br
+.B octowall
+.BR \-\-help " | " \-\-version
+.SH DESCRIPTION
+OctoWall scans a folder of local images and shuffles them into a queue.
+Each rotation rescans the folder and applies the next image to both the light
+and dark GNOME background settings. A successful change is recorded in the
+saved queue. GNOME controls fitting and zoom. OctoWall never edits the images.
+.PP
+Run OctoWall as the user logged in to GNOME. Automatic rotation uses a
+systemd user service. A terminal, the service, and a later login can all
+continue from the same saved queue.
+.PP
+With no arguments, print help. With only
+.BI "\-\-config " FILE ,
+rotate continuously in the foreground until interrupted.
+.SH OPTIONS
+.TP
+.BI "\-\-config " FILE
+Read settings from this JSON file. The option can appear before or after the
+command. Use different file paths for independent queues.
+.TP
+.BR \-h ", " \-\-help
+Print command help and exit.
+.TP
+.B \-\-version
+Print the application version and exit.
+.SH COMMANDS
+.TP
+.B configure
+Create or update the selected configuration.
+.BI "\-\-folder " DIR
+selects the image directory.
+.BI "\-\-minutes " N
+sets the interval to a positive whole number of minutes.
+.B \-\-recursive
+includes subfolders and
+.B \-\-no\-recursive
+limits the scan to the top level. Omitted options keep existing settings.
+Use this command to create a new custom configuration file before selecting
+it for rotation.
+.TP
+.B config
+Print the resolved configuration as JSON.
+.TP
+.B start
+Remember the selected configuration, enable the user service at graphical
+login, and start rotation now. If already running, switch to the selected
+configuration and restart.
+.TP
+.B stop
+Stop the user service and disable it at login.
+.TP
+.B restart
+Restart the user service with the selected configuration.
+.TP
+.B status
+Show the service state and a summary of the selected queue.
+.TP
+.B logs
+Follow the service journal. Press Ctrl+C to stop following.
+.TP
+.B once
+Apply one wallpaper change and exit.
+.TP
+.B daemon
+Rotate now and then at the configured interval in the foreground.
+Press Ctrl+C to stop.
+.TP
+.B queue status
+Show the image count, remaining count, next image, and other queue details.
+.TP
+.BR "queue review" " [" "\-\-limit" " " \fIN\fR]
+List upcoming images in order. Omit the limit to show the entire queue.
+.TP
+.BI "queue bump " IMAGE
+Move an image to the front. Use a unique filename or its full path.
+This can deliberately select an image already shown in this cycle.
+.TP
+.B queue reset
+Discard the current order and start a fresh shuffled cycle.
+.TP
+.B queue purge
+Remove the selected queue cache. The next rotation starts a new queue.
+The configuration and image folder are preserved.
+.SH CONFIGURATION
+The JSON object accepts these fields.
+.TP
+.B folder
+A directory path. The default is
+.IR ~/Pictures/Wallpapers .
+A relative path in JSON is interpreted relative to the configuration file.
+A relative path supplied to
+.B configure \-\-folder
+is interpreted relative to the current working directory.
+.TP
+.B minutes
+A positive integer. The default interval is 15 minutes.
+.TP
+.B recursive
+A JSON boolean. The default is false.
+.PP
+An explicit
+.B \-\-config
+takes precedence over
+.BR OCTOWALL_CONFIG_FILE .
+Otherwise OctoWall uses the configuration remembered by
+.B start
+or
+.BR restart ,
+or the default file if none was selected.
+A configuration supplied for a one-time command does not switch the service.
+.SH ROTATION
+The first scan creates a shuffled queue. Every available image is shown once
+before a new cycle begins. An image discovered on a later scan goes next.
+A batch of new images is shuffled and placed ahead of older images still
+waiting. Missing files are removed. When possible, the first image of the
+next cycle differs from the one just shown. Manually bumping an image or
+resetting the queue overrides the normal order.
+.PP
+Supported filename extensions are .jpg, .jpeg, .png, .webp, .bmp, .tif,
+and .tiff, case-insensitively.
+.SH FILES
+.TP
+.I ~/.config/octowall/config.json
+Default configuration.
+.TP
+.I ~/.config/octowall/active-config
+Path selected for the user service.
+.TP
+.I ~/.cache/octowall/index.json
+Queue and history for the default configuration. Keeping this file preserves
+progress across restarts and upgrades.
+.TP
+.I ~/.cache/octowall/profiles/
+Independent queue files for other configuration paths.
+.PP
+.B XDG_CONFIG_HOME
+and
+.B XDG_CACHE_HOME
+override the corresponding default base directories.
+.B OCTOWALL_CACHE_FILE
+can override the queue file explicitly.
+.SH EXAMPLES
+Configure an image folder, include subdirectories, then start at login.
+.PP
+.nf
+octowall configure \-\-folder "$HOME/Pictures/Wallpapers" \-\-minutes 5 \-\-recursive
+octowall start
+.fi
+.PP
+Run a separate configuration in the foreground without changing the
+configuration used by the service.
+.PP
+.nf
+profile="$HOME/.config/octowall/work.json"
+octowall \-\-config "$profile" configure \-\-folder "$HOME/Pictures/Work"
+octowall \-\-config "$profile"
+.fi
+.PP
+Inspect the next few images and move a favorite to the front.
+.PP
+.nf
+octowall queue review \-\-limit 5
+octowall queue bump "Winter sunrise.jpg"
+.fi
+.SH SEE ALSO
+.BR gsettings (1),
+.BR systemctl (1),
+.BR journalctl (1)
+.PP
+.UR https://github.com/octoleo/octowall
+OctoWall project and issue tracker
+.UE .

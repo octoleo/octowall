@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Exercise the installed unit on a systemd-booted test VM using its own UID,
+# D-Bus and dconf database. Never touch the runner's desktop or profile.
+set -euo pipefail
+(( EUID == 0 )) || { echo 'Run this integration test as root on a disposable VM.' >&2; exit 1; }
+user="octowall-test-${BASHPID}"
+useradd --create-home --shell /bin/bash "$user"
+uid=$(id -u "$user")
+home=$(getent passwd "$user" | cut -d: -f6)
+runtime=/run/user/$uid
+user_run() {
+    runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="$runtime" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
+}
+cleanup() {
+    rc=$?
+    if (( rc != 0 )); then
+        journalctl "_UID=$uid" --no-pager -n 60 >&2 || true
+    fi
+    loginctl disable-linger "$user" || true
+    loginctl terminate-user "$user" || true
+    systemctl stop "user@$uid.service" || true
+    userdel --remove "$user" || true
+    exit "$rc"
+}
+trap cleanup EXIT
+loginctl enable-linger "$user"
+systemctl start "user@$uid.service"
+user_run systemctl --user start dbus.socket
+unit=octowall.service
+schema=org.gnome.desktop.background
+
+check_wallpaper() {
+    local expected="'file://$1'" light dark
+    for ((i=0; i<40; i++)); do
+        light=$(user_run gsettings get "$schema" picture-uri)
+        dark=$(user_run gsettings get "$schema" picture-uri-dark)
+        [[ $light == "$expected" && $dark == "$expected" ]] && return 0
+        sleep .25
+    done
+    printf 'Expected %s in both GNOME settings. Got %s and %s.\n' "$expected" "$light" "$dark" >&2
+    return 1
+}
+[[ $(user_run systemctl --user show "$unit" -p FragmentPath --value) == */systemd/user/octowall.service ]]
+if user_run systemctl --user is-enabled --quiet "$unit"; then echo "Unexpected global enablement" >&2; exit 1; fi
+for profile in one two; do
+    dir=$home/$profile
+    file=$home/"$profile profile.json"
+    image=$dir/$profile.png
+    user_run octowall configure --config "$file" --folder "$dir" --minutes 15
+    # Valid 1x1 PNG.
+    printf '%s' iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC | base64 -d > "$image"
+    chown "$user":"$(id -gn "$user")" "$image"
+    user_run octowall --config "$file" start
+    user_run systemctl --user is-enabled --quiet "$unit"
+    user_run systemctl --user is-active --quiet "$unit"
+    check_wallpaper "$image"
+    [[ $(user_run octowall config | jq -r '.folder') == "$dir" ]]
+done
+user_run octowall stop
+if user_run systemctl --user is-active --quiet "$unit" || user_run systemctl --user is-enabled --quiet "$unit"; then
+    echo "Service remained active or enabled after stop" >&2
+    exit 1
+fi
