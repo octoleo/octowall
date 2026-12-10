@@ -1,4 +1,4 @@
-.TH OCTOWALL 1 "December 10, 2026" "OctoWall 3.0.1" "User Commands"
+.TH OCTOWALL 1 "December 10, 2026" "OctoWall 3.0.2" "User Commands"
 .SH NAME
 octowall \- rotate the GNOME wallpaper through a folder of images
 .SH SYNOPSIS
@@ -57,11 +57,14 @@ Print the resolved configuration as JSON.
 .TP
 .B start
 Remember the selected configuration, enable the user service at graphical
-login, and start rotation now. If already running, switch to the selected
-configuration and restart.
+login, and start rotation now. Starting again with the same configuration
+leaves the running daemon alone. Selecting another configuration switches
+the running service to that file.
 .TP
 .B stop
-Stop the user service and disable it at login.
+Stop rotation for this session. Its login setting is preserved.
+To stop it and disable it at future logins, run
+.BR "systemctl \-\-user disable \-\-now octowall.service" .
 .TP
 .B restart
 Restart the user service with the selected configuration.
@@ -101,7 +104,9 @@ The JSON object accepts these fields.
 .B folder
 A directory path. The default is
 .IR ~/Pictures/Wallpapers .
-A relative path in JSON is interpreted relative to the configuration file.
+A relative folder in JSON is interpreted from the engine's working directory.
+For consistent behavior in a terminal and at login, use an absolute path
+or one beginning with ~/.
 A relative path supplied to
 .B configure \-\-folder
 is interpreted relative to the current working directory.
