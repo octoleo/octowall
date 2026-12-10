@@ -56,14 +56,38 @@ for profile in one two; do
     # Valid 1x1 PNG.
     printf '%s' iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC | base64 -d > "$image"
     chown "$user":"$(id -gn "$user")" "$image"
-    user_run octowall --config "$file" start
+    if [[ $profile == one ]]; then
+        user_run octowall --config "$file" start
+    else
+        user_run octowall --config "$file" restart
+    fi
     user_run systemctl --user is-enabled --quiet "$unit"
     user_run systemctl --user is-active --quiet "$unit"
     check_wallpaper "$image"
     [[ $(user_run octowall config | jq -r '.folder') == "$dir" ]]
+
+    # Starting an already active profile must leave the process and its queue alone.
+    pid=$(user_run systemctl --user show "$unit" -p MainPID --value)
+    (( pid > 0 ))
+    digest=$(printf %s "$file" | sha256sum | cut -d' ' -f1)
+    cache="$home/.cache/octowall/profiles/$digest.json"
+    for ((i=0; i<40; i++)); do
+        [[ -f $cache ]] && jq -e --arg f "$image" '.last_image == $f' "$cache" >/dev/null && break
+        sleep .25
+    done
+    jq -e --arg f "$image" '.last_image == $f' "$cache" >/dev/null
+    before=$(sha256sum "$cache")
+    user_run octowall --config "$file" start
+    [[ $(user_run systemctl --user show "$unit" -p MainPID --value) == "$pid" ]]
+    [[ $(sha256sum "$cache") == "$before" ]]
 done
+
+# Explicitly selecting a different active profile still switches the running service.
+user_run octowall --config "$home/one profile.json" start
+check_wallpaper "$home/one/one.png"
 user_run octowall stop
-if user_run systemctl --user is-active --quiet "$unit" || user_run systemctl --user is-enabled --quiet "$unit"; then
-    echo "Service remained active or enabled after stop" >&2
+if user_run systemctl --user is-active --quiet "$unit"; then
+    echo "Service remained active after stop" >&2
     exit 1
 fi
+user_run systemctl --user is-enabled --quiet "$unit"
