@@ -1,0 +1,13 @@
+[Unit]
+Description=OctoWall GNOME wallpaper rotation
+Documentation=man:octowall(1)
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+ExecStart="@BINDIR@/octowall" daemon
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=graphical-session.target

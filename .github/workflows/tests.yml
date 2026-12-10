@@ -1,31 +1,187 @@
-name: Tests
+name: Test and release
 
 on:
   push:
-    branches:
-      - master
+    branches: [master]
   pull_request:
-    branches:
-      - master
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-
+  version:
+    name: Identify release version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          python-version: '3.x'
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 src/octowall.py --version)
+          version=${version#octowall }
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ $GITHUB_REPOSITORY != octoleo/octowall || $GITHUB_REF != refs/heads/master ]]; then exit 0; fi
+          if [[ $GITHUB_EVENT_NAME == push ]] && git cat-file -e "$BEFORE:src/octowall.py" 2>/dev/null; then
+            old=$(git show "$BEFORE:src/octowall.py" | sed -nE 's/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p')
+            if [[ $old == "$version" ]]; then exit 0; fi
+          fi
+          # Permit retries on the original commit after an interrupted release.
+          tag="refs/tags/v$version"
+          if git show-ref --verify --quiet "$tag"; then
+            if [[ $(git rev-parse "$tag^{commit}") != "$GITHUB_SHA" ]]; then
+              if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] && gh release view "v$version" >/dev/null; then exit 0; fi
+              echo "v$version already points at a different commit." >&2
+              exit 1
+            fi
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
 
-      - name: Check Python syntax
-        run: python -m py_compile src/octowall.py
+  package:
+    name: Build and test on Ubuntu ${{ matrix.ubuntu }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['24.04', '26.04']
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    timeout-minutes: 25
+    env:
+      UBUNTU_RELEASE: ${{ matrix.ubuntu }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check scripts and run unit tests
+        run: |
+          python3 -m py_compile src/octowall.py
+          while IFS= read -r -d '' file; do bash -n "$file"; done < <(git ls-files -z '*.sh')
+          python3 -m unittest discover -s tests -v
+      - name: Build and upgrade the installed package
+        run: |
+          bash scripts/build-vdm-deb.sh 0~vdm-baseline "$UBUNTU_RELEASE" baseline
+          bash scripts/build-vdm-deb.sh "$VERSION" "$UBUNTU_RELEASE" release
+          sudo apt-get update
+          sudo apt-get install -y man-db dbus-daemon dbus-user-session dconf-gsettings-backend "$PWD"/baseline/*.deb
+          test "$(dpkg-query -W -f='${Version}' octowall)" = 0~vdm-baseline
+          sudo apt-get install -y "$PWD"/release/*.deb
+          test "$(dpkg-query -W -f='${Version}' octowall)" = "$VERSION"
+      - name: Test the installed CLI and desktop settings, then remove via APT
+        run: |
+          bash tests/package-smoke.sh
+          sudo bash tests/user-service.sh
+          sudo apt-get remove -y octowall
+          test ! -e /usr/bin/octowall
+          test ! -e /usr/share/man/man1/octowall.1.gz
+          test ! -e /usr/share/bash-completion/completions/octowall
+          test ! -e /usr/lib/systemd/user/octowall.service
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: needs.version.outputs.publish == 'true'
+        with:
+          name: octowall-ubuntu-${{ matrix.ubuntu }}
+          path: release/*
+          if-no-files-found: error
 
-      - name: Check shell syntax
-        run: bash -n octowall.sh
+  publish:
+    name: Publish to OctoLeo APT
+    needs: [version, package]
+    if: needs.version.outputs.publish == 'true' && github.server_url == 'https://github.com'
+    concurrency: octowall-apt-${{ needs.version.outputs.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: vdm-packages
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: octowall-ubuntu-*
+          merge-multiple: true
+          path: release
+      - name: Upload and compare anonymous downloads
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
+          VDM_PACKAGES_USER: ${{ vars.VDM_PACKAGES_USER }}
+          VDM_PACKAGES_TOKEN: ${{ secrets.VDM_PACKAGES_TOKEN }}
+        run: bash scripts/publish-vdm-debs.sh "$VERSION" release
+      - name: Attest the verified package digests
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: 'release/*.deb'
+          create-storage-record: false
+      - name: Verify GitHub provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for deb in release/*.deb; do
+            gh attestation verify "$deb" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "${GITHUB_WORKFLOW_REF%@*}" --source-ref "$GITHUB_REF" \
+              --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
 
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+  install:
+    name: Install from signed APT feed on Ubuntu ${{ matrix.ubuntu }}
+    needs: [version, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['24.04', '26.04']
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: octowall-ubuntu-${{ matrix.ubuntu }}
+          path: release
+      - name: Verify the feed, package bytes, fresh install and APT upgrade
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          UBUNTU_RELEASE: ${{ matrix.ubuntu }}
+          VDM_PACKAGES_URL: ${{ vars.VDM_PACKAGES_URL }}
+        run: bash scripts/verify-vdm-install.sh "$VERSION" "$UBUNTU_RELEASE" release
+
+  release:
+    name: Create GitHub Release
+    needs: [version, install]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: octowall-ubuntu-*
+          merge-multiple: true
+          path: release
+      - name: Release both verified packages on the tested commit
+        env:
+          TAG: v${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+            exit 0
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "OctoWall $TAG" \
+            --notes 'Verified Ubuntu 24.04 (Noble) and 26.04 (Resolute) AMD64 packages. With the OctoLeo APT repository configured, install with `sudo apt install octowall`. Run `man octowall` for setup and configuration.' release/*

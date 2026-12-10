@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+# Installing the shared unit must not enable wallpaper rotation for other users.
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke --user daemon-reload
+fi
