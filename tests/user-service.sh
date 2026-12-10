@@ -9,8 +9,10 @@ uid=$(id -u "$user")
 home=$(getent passwd "$user" | cut -d: -f6)
 runtime=/run/user/$uid
 user_run() {
-    runuser -u "$user" -- env HOME="$home" XDG_RUNTIME_DIR="$runtime" \
-        DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
+    (cd "$home" && runuser -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" \
+        PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$runtime" \
+        XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@")
 }
 cleanup() {
     rc=$?
@@ -27,6 +29,9 @@ trap cleanup EXIT
 loginctl enable-linger "$user"
 systemctl start "user@$uid.service"
 user_run systemctl --user start dbus.socket
+# Hosted runners export the runner account's XDG paths through /etc/environment.
+# Sync this test user's login environment to both D-Bus and systemd activation.
+user_run dbus-update-activation-environment --systemd HOME PATH XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME DBUS_SESSION_BUS_ADDRESS
 unit=octowall.service
 schema=org.gnome.desktop.background
 
