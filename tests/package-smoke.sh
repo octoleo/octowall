@@ -34,7 +34,7 @@ wallpapers="$HOME/My wallpapers"
 cfg="$HOME/Configs/session profile.json"
 octowall --config "$cfg" configure --folder "$wallpapers" --minutes 1
 # Use an actual PNG. Its contents should never be modified.
-printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jASkAAAAASUVORK5CYII=' |
+printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC' |
     base64 --decode > "$wallpapers/first.png"
 octowall --config "$cfg" once
 applied_uri() { gsettings get org.gnome.desktop.background "$1"; }

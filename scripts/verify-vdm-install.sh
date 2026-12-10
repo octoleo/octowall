@@ -21,10 +21,9 @@ fingerprint=D7AACCAC6EDB97EF1906EB46248D29AAC16BBD7F
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 curl --disable --proto '=https' --proto-redir '=https' -fsSL --retry 2 --max-time 60 "$feed/repository.key" -o "$tmp/key"
-gpg --batch --homedir "$tmp" --import "$tmp/key"
-actual=$(gpg --batch --homedir "$tmp" --with-colons --list-keys | awk -F: '$1=="pub"{p=1} $1=="fpr" && p{print $10;p=0}')
+actual=$(gpg --batch --homedir "$tmp" --with-colons --show-keys "$tmp/key" | awk -F: '$1=="pub"{p=1} $1=="fpr" && p{print $10;p=0}')
 [[ $actual == "$fingerprint" ]] || { echo "Unexpected signing certificate $actual" >&2; exit 1; }
-gpg --batch --homedir "$tmp" --export "$fingerprint" > "$tmp/vdm-octoleo.gpg"
+gpg --batch --homedir "$tmp" --output "$tmp/vdm-octoleo.gpg" --dearmor "$tmp/key"
 sudo install -Dm644 "$tmp/vdm-octoleo.gpg" /etc/apt/keyrings/vdm-octoleo.gpg
 printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/vdm-octoleo.gpg] %s %s main\n' "$feed" "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/vdm-octoleo.list >/dev/null
 sudo apt-get -o Acquire::Retries=3 update --error-on=any

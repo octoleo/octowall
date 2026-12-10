@@ -4,8 +4,8 @@ Architecture: amd64
 Maintainer: OctoLeo <5607939+Llewellynvdm@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: python3 (>= 3.10), libglib2.0-bin, gsettings-desktop-schemas, dconf-gsettings-backend, systemd, init-system-helpers (>= 1.66~)
-Recommends: bash-completion, man-db
+Depends: bash-completion, python3 (>= 3.10), libglib2.0-bin, gsettings-desktop-schemas, dconf-gsettings-backend, systemd, init-system-helpers (>= 1.66~)
+Recommends: man-db
 Homepage: https://github.com/octoleo/octowall
 Description: Rotate GNOME wallpapers from a local image folder
  OctoWall scans the folder on each rotation, prioritizes new images and

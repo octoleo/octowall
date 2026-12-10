@@ -1,11 +1,26 @@
 # Bash completion for octowall
 
+_octowall_paths() {
+    if declare -F _comp_compgen_filedir >/dev/null; then
+        _comp_compgen_filedir "$@"
+    elif declare -F _filedir >/dev/null; then
+        _filedir "$@"
+    else
+        local type=file
+        [[ ${1-} == -d ]] && type=directory
+        compopt -o filenames 2>/dev/null || :
+        mapfile -t COMPREPLY < <(compgen -A "$type" -- "$cur")
+    fi
+}
+
 _octowall() {
-    local cur prev cword split i word command='' action='' skip=0
-    local -a words choices
+    local cur prev cword split was_split i word command='' action='' skip=0
+    local -a words choices comp_args
     COMPREPLY=()
-    if declare -F _init_completion >/dev/null; then
-        # bash-completion also handles quotes and --option=value.
+    # Use the installed completion helpers for quoting and --option=value.
+    if declare -F _comp_initialize >/dev/null; then
+        _comp_initialize -s -- "$@" || return
+    elif declare -F _init_completion >/dev/null; then
         _init_completion -s || return
     else
         words=("${COMP_WORDS[@]}")
@@ -15,16 +30,8 @@ _octowall() {
     fi
 
     case $prev in
-        --config|--folder)
-            if declare -F _filedir >/dev/null; then
-                if [[ $prev == --folder ]]; then _filedir -d; else _filedir; fi
-            else
-                local type=file
-                [[ $prev == --folder ]] && type=directory
-                compopt -o filenames 2>/dev/null || :
-                mapfile -t COMPREPLY < <(compgen -A "$type" -- "$cur")
-            fi
-            return 0 ;;
+        --config) _octowall_paths; return 0 ;;
+        --folder) _octowall_paths -d; return 0 ;;
         --minutes|--limit) return 0 ;;
     esac
 
@@ -50,12 +57,7 @@ _octowall() {
         queue:review) choices+=(--limit) ;;
         queue:bump)
             if [[ $cur != -* ]]; then
-                if declare -F _filedir >/dev/null; then
-                    _filedir
-                else
-                    compopt -o filenames 2>/dev/null || :
-                    mapfile -t COMPREPLY < <(compgen -f -- "$cur")
-                fi
+                _octowall_paths
                 return 0
             fi ;;
     esac

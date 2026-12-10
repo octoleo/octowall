@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
 
 if (( $# != 3 )); then
     echo "Usage: $0 VERSION 24.04|26.04 OUTPUT_DIR" >&2
@@ -30,6 +31,8 @@ stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 chmod 0755 "$stage"
 make -s install PREFIX=/usr DESTDIR="$stage"
+# Use the interpreter supplied by APT, even in a user shell with an active venv.
+sed -i '1c\#!/usr/bin/python3' "$stage/usr/bin/octowall"
 install -d "$stage/DEBIAN"
 sed "s/@VERSION@/$version/g" packaging/debian/control.in > "$stage/DEBIAN/control"
 for script in postinst prerm postrm; do

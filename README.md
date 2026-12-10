@@ -12,11 +12,11 @@ sudo apt install octowall
 octowall --version
 ```
 
-APT supplies the command, dependencies, systemd user service, manual, and Bash completion. Only installation needs elevated privileges. Run the following commands in your GNOME session as your normal user.
+APT supplies the command, dependencies, systemd user service, manual, and Bash completion. Only package management needs elevated privileges. Run the following commands in your GNOME session as your normal user.
 
 ## Start rotating
 
-Point OctoWall at an existing folder containing images and set the rotation interval in minutes.
+Choose an image folder and a rotation interval in minutes. If the folder is new, `configure` creates it. Add images before starting rotation.
 
 ```bash
 octowall configure --folder "$HOME/Pictures/Wallpapers" --minutes 5
@@ -88,6 +88,8 @@ sudo apt update
 sudo apt install --only-upgrade octowall
 ```
 
+If rotation was running during an upgrade, run `octowall restart` to use the updated code immediately.
+
 To remove OctoWall, stop it in your desktop session before removing the package.
 
 ```bash
@@ -106,4 +108,4 @@ make install PREFIX=/usr DESTDIR="$PWD/stage"
 python3 -m unittest discover -s tests -v
 ```
 
-`SYSTEMD_USER_DIR` overrides the default `$(PREFIX)/lib/systemd/user` unit directory when packaging for a different layout. Ubuntu is the initial package target. The [OctoLeo package registry](https://get.vastdevelopmentmethod.com/octoleo/-/packages) lists published builds.
+`SYSTEMD_USER_DIR` overrides the default `$(PREFIX)/lib/systemd/user` unit directory when packaging for a different layout. Ubuntu is the initial package target. On a new application version merged to `master`, [GitHub Actions](.github/workflows/tests.yml) builds and tests both Ubuntu packages, publishes them to the signed APT feed, and checks installation from each suite before creating the GitHub release. The [OctoLeo package registry](https://get.vastdevelopmentmethod.com/octoleo/-/packages) lists published builds.
