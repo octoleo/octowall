@@ -14,14 +14,11 @@ case $ubuntu in
     24.04|26.04) ;;
     *) echo "Unsupported Ubuntu release: $ubuntu" >&2; exit 2 ;;
 esac
-# Only CI's local APT upgrade rehearsal may use a version below the first release.
-if [[ $version != '0~vdm-baseline' ]]; then
-    [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
-       $version == "$(sed -nE 's/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' src/octowall.py)" ]] || {
-        echo 'Expected the semantic version declared in src/octowall.py.' >&2
-        exit 2
-    }
-fi
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
+   $version == "$(sed -nE 's/^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' src/octowall.py)" ]] || {
+    echo 'Expected the semantic version declared in src/octowall.py.' >&2
+    exit 2
+}
 
 if [[ -z ${SOURCE_DATE_EPOCH:-} ]]; then
     SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || stat -c %Y src/octowall.py)
