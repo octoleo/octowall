@@ -23,7 +23,7 @@ octowall configure --folder "$HOME/Pictures/Wallpapers" --minutes 5
 octowall start
 ```
 
-`start` enables rotation for future graphical logins and starts it now. To try a single change first, use `octowall once`. The default is `~/Pictures/Wallpapers`, every 15 minutes, without scanning subfolders. Add `--recursive` to `configure` to include subfolders. `configure` saves your settings and leaves starting the service to you.
+`start` enables rotation for future graphical logins and starts it now. Running it again with the same configuration leaves the current wallpaper and timer alone. To try a single change first, use `octowall once`. The default is `~/Pictures/Wallpapers`, every 15 minutes, without scanning subfolders. Add `--recursive` to `configure` to include subfolders. `configure` saves your settings and leaves starting the service to you.
 
 | Task | Command |
 | --- | --- |
@@ -34,7 +34,8 @@ octowall start
 | Change wallpaper immediately | `octowall once` |
 | Apply changes immediately to a running service | `octowall restart` |
 | Follow service messages | `octowall logs` |
-| Stop rotation and disable it at login | `octowall stop` |
+| Stop rotation for this session | `octowall stop` |
+| Stop rotation and turn it off at future logins | `systemctl --user disable --now octowall.service` |
 
 Use `man octowall` for the full reference or `octowall --help` for a command list. In Bash with `bash-completion` enabled, press Tab to complete commands, options, and paths.
 
@@ -61,7 +62,7 @@ octowall --config "$profile" start
 
 To rotate directly in a terminal with one command, use `octowall --config "$profile"`. It runs in the foreground until you press Ctrl+C. For a one-time change, use `octowall --config "$profile" once`.
 
-Each configuration path gets its own queue. `start` remembers the chosen configuration, so subsequent commands and graphical logins use it. To switch back, run `octowall --config "${XDG_CONFIG_HOME:-$HOME/.config}/octowall/config.json" start` after creating that configuration with `configure` if needed. A relative folder in JSON is relative to that file's directory. A relative `--folder` argument is relative to the directory where you run the command.
+Each configuration path gets its own queue. `start` remembers the chosen configuration, so subsequent commands and graphical logins use it. To switch back, run `octowall --config "${XDG_CONFIG_HOME:-$HOME/.config}/octowall/config.json" start` after creating that configuration with `configure` if needed. When editing JSON by hand, use an absolute path or a path beginning with `~/` for the wallpaper folder. The engine resolves relative folder names from its working directory, which can differ between a terminal and the user service.
 
 ## Rotation rules
 
@@ -69,6 +70,8 @@ Each configuration path gets its own queue. `start` remembers the chosen configu
 - New images come before everything already waiting. If several arrive between rotations, they are shuffled among themselves. Deleted images drop out of the queue and history.
 - After every available image has been shown, OctoWall reshuffles. With two or more images, the last picture of one cycle will not be the first of the next. A manual `queue bump` or `queue reset` can deliberately bring an image back sooner.
 - Supported extensions are JPG, JPEG, PNG, WebP, BMP, TIF, and TIFF, regardless of case. OctoWall changes GNOME's light and dark background URIs. GNOME controls cropping, zoom, and fitting. The original images are never modified.
+
+The engine uses a single queue per profile. Stop the service before running a foreground rotation against the same profile.
 
 ## Upgrade or remove
 
@@ -79,16 +82,18 @@ sudo apt install --only-upgrade octowall
 
 If rotation was running during an upgrade, run `octowall restart` to use the updated code immediately.
 
-To remove OctoWall, stop it in your desktop session before removing the package.
+To remove OctoWall, first turn off automatic rotation for your account.
 
 ```bash
-octowall stop
+systemctl --user disable --now octowall.service
 sudo apt remove octowall
 ```
 
 APT leaves your personal settings, saved rotation history, and image collection intact. Even `sudo apt purge octowall` leaves files in your home directory alone. To forget a single profile's history while the app is installed, use `octowall queue purge` with that profile selected.
 
 ## Build from source
+
+The package installs [the original Python rotation engine](https://github.com/octoleo/octowall/blob/2b22a2c0e3a27cd1e91f331b17599eca1ec402a9/src/octowall.py) unchanged. The `octowall` launcher selects paths and runs service commands.
 
 The runtime uses Python 3, GNOME's `gsettings` command and desktop schemas. Running at login also requires a systemd user manager. Distribution packagers can stage the executable, user unit, manual, and completion with the same install target.
 
