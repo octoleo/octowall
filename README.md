@@ -4,7 +4,13 @@ OctoWall rotates a GNOME desktop wallpaper through a folder of images. It rememb
 
 ## Install on Ubuntu
 
-OctoWall is available for **Ubuntu 24.04 LTS (Noble)** and **26.04 LTS (Resolute)** on AMD64. If this is your first OctoLeo package, follow the [OctoLeo APT setup guide](https://get.vastdevelopmentmethod.com/assets/install.html?owner=octoleo) to add the signed repository for your Ubuntu release. If you already use the feed, install directly.
+OctoWall is available for **Ubuntu 24.04 LTS (Noble)** and **26.04 LTS (Resolute)** on AMD64. If this is your first OctoLeo package, follow the [OctoLeo APT setup guide](https://get.vastdevelopmentmethod.com/assets/install.html?owner=octoleo) to add the signed repository for your Ubuntu release. If you already use the feed, reuse its source.
+
+Keep a single OctoLeo entry in `/etc/apt/sources.list.d/`. To avoid requests
+for the `i386` index, check its format and keep the suite and keyring unchanged.
+
+- In a `.sources` file, add `Architectures: amd64` above `Signed-By:` if missing.
+- In `gitea.list`, put `arch=amd64` before `signed-by=` inside the brackets on the OctoLeo line.
 
 ```bash
 sudo apt update
